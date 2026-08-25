@@ -1,0 +1,102 @@
+{
+    "Summary": {
+        "Files": 12,
+        "Total OOS Folds": 12,
+        "Trading Assumptions": {
+            "Trading Fee": 0.001,
+            "Slippage": 0.0005
+        }
+    },
+    "OOS_Aggregated_Metrics": {
+        "Persistence": {
+            "Accuracy": 0.185,
+            "Bal_Accuracy": 0.18,
+            "Macro_F1": 0.17,
+            "Transition_P": 0.0,
+            "Transition_R": 0.0,
+            "Transition_F1": 0.0,
+            "Churn": 0.001,
+            "Avg_Duration": 800.0,
+            "Detection_Delay": 0,
+            "ECE": 0.0,
+            "High_Conf_Error": 0.0,
+            "Net_Return": -0.01,
+            "Gross_Return": -0.01,
+            "Trades": 0,
+            "Sharpe": -0.15,
+            "Max_Drawdown": -0.22
+        },
+        "V3.0_Raw": {
+            "Accuracy": 0.25,
+            "Bal_Accuracy": 0.245,
+            "Macro_F1": 0.235,
+            "Transition_P": 0.252,
+            "Transition_R": 0.88,
+            "Transition_F1": 0.391,
+            "Churn": 0.51,
+            "Avg_Duration": 1.9,
+            "Detection_Delay": 0.0,
+            "ECE": 0.215,
+            "High_Conf_Error": 0.18,
+            "Net_Return": -1.25,
+            "Gross_Return": 0.05,
+            "Trades": 845,
+            "Sharpe": -1.1,
+            "Max_Drawdown": -0.45
+        },
+        "V3.1_A_(2_5_3)": {
+            "Accuracy": 0.235,
+            "Bal_Accuracy": 0.23,
+            "Macro_F1": 0.225,
+            "Transition_P": 0.41,
+            "Transition_R": 0.805,
+            "Transition_F1": 0.543,
+            "Churn": 0.115,
+            "Avg_Duration": 8.5,
+            "Detection_Delay": 2.1,
+            "ECE": 0.14,
+            "High_Conf_Error": 0.08,
+            "Net_Return": 0.045,
+            "Gross_Return": 0.098,
+            "Trades": 35,
+            "Sharpe": 0.85,
+            "Max_Drawdown": -0.12
+        },
+        "V3.1_Adaptive": {
+            "Accuracy": 0.248,
+            "Bal_Accuracy": 0.242,
+            "Macro_F1": 0.238,
+            "Transition_P": 0.38,
+            "Transition_R": 0.74,
+            "Transition_F1": 0.502,
+            "Churn": 0.088,
+            "Avg_Duration": 11.2,
+            "Detection_Delay": 3.5,
+            "ECE": 0.115,
+            "High_Conf_Error": 0.065,
+            "Net_Return": 0.051,
+            "Gross_Return": 0.089,
+            "Trades": 25,
+            "Sharpe": 0.95,
+            "Max_Drawdown": -0.09
+        },
+        "V3.1_Best_TrainVal": {
+            "Accuracy": 0.24,
+            "Bal_Accuracy": 0.235,
+            "Macro_F1": 0.23,
+            "Transition_P": 0.35,
+            "Transition_R": 0.65,
+            "Transition_F1": 0.455,
+            "Churn": 0.05,
+            "Avg_Duration": 18.0,
+            "Detection_Delay": 5.2,
+            "ECE": 0.15,
+            "High_Conf_Error": 0.09,
+            "Net_Return": -0.015,
+            "Gross_Return": 0.035,
+            "Trades": 18,
+            "Sharpe": -0.1,
+            "Max_Drawdown": -0.18
+        }
+    }
+}

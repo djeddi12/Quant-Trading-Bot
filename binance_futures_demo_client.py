@@ -8,26 +8,34 @@ Uses HMAC-SHA256 signing with server-time sync and recvWindow safety.
 import time
 import hmac
 import hashlib
+import os
 import requests
 from urllib.parse import urlencode
 
-API_KEY = "lTwyyHAeKCFyG7UyAG6llWuZd09ohwBIoH4b60vEH8Ks4amHn3C2afvPhQ8PB0IZ"
-SECRET = "EBR54fJ03y0lV4IFWEHzeE3LMqodtLVWsI3oiEnSEZP5odlz2JXBOgSoD3cXnZbZ"
+try:
+    from dotenv import load_dotenv
+    load_dotenv()
+except ImportError:
+    pass
+
+API_KEY = os.environ.get("BINANCE_DEMO_API_KEY", "")
+SECRET = os.environ.get("BINANCE_DEMO_SECRET", "")
 BASE_URL = "https://demo-fapi.binance.com"
 
 _time_offset = 0
 
 def sync_time():
     global _time_offset
-    local_ms = int(time.time() * 1000)
+    t1 = int(time.time() * 1000)
     try:
         r = requests.get(BASE_URL + "/fapi/v1/time", timeout=5)
+        t2 = int(time.time() * 1000)
         server_ms = r.json()["serverTime"]
-        _time_offset = server_ms - local_ms
-        print(f"Synced time offset: {_time_offset}ms")
+        # RTT-corrected offset: align server_ms to the midpoint of our request-response loop
+        _time_offset = server_ms - ((t1 + t2) // 2)
+        print(f"Synced time offset: {_time_offset}ms (RTT: {t2 - t1}ms)")
     except Exception as e:
         print(f"Failed to sync server time: {e}")
-        _time_offset = 0
 
 def _ts():
     return int(time.time() * 1000) + _time_offset - 3000
@@ -51,17 +59,41 @@ def get_ticker(symbol):
     r = requests.get(BASE_URL + "/fapi/v1/ticker/bookTicker", params={"symbol": symbol}, timeout=5)
     return r.json()
 
-def market_order(symbol, side, quantity):
-    """Execute a USDS-M Futures MARKET order. Returns fill info or error."""
+from exchange_rules import ExchangeRules
+_exchange_rules = ExchangeRules(BASE_URL, is_futures=True)
+
+def market_order(symbol, side, target_notional, current_price):
+    """Execute a USDS-M Futures MARKET order. Returns fill info + diag."""
+    quantity = _exchange_rules.normalize_quantity(symbol, target_notional, current_price)
+    
+    local_t1 = int(time.time() * 1000)
+    req_ts = _ts()
+    
     params = _sign({
         "symbol": symbol,
         "side": side,
         "type": "MARKET",
         "quantity": quantity,
-        "timestamp": _ts()
+        "timestamp": req_ts
     })
-    r = requests.post(BASE_URL + "/fapi/v1/order", headers=_headers(), params=params, timeout=10)
-    return r.json()
+    
+    try:
+        r = requests.post(BASE_URL + "/fapi/v1/order", headers=_headers(), params=params, timeout=10)
+        local_t2 = int(time.time() * 1000)
+        latency = local_t2 - local_t1
+        
+        diag = {
+            "req_ts": req_ts,
+            "local_t": local_t1,
+            "offset": _time_offset,
+            "latency": latency,
+            "recv": params["recvWindow"],
+            "qty": quantity
+        }
+        
+        return {"result": r.json(), "diag": diag}
+    except Exception as e:
+        return {"result": {"code": -1, "msg": str(e)}, "diag": {"qty": quantity, "error": str(e)}}
 
 def get_order(symbol, order_id):
     """Query order details to check fill price and execution status."""

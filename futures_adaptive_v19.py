@@ -185,13 +185,18 @@ class PaperEngine:
         # --- DEMO FUTURES API EXECUTION (actual demo fill) ---
         demo_fill_price = 0.0
         demo_status = "SKIPPED"
+        diag_str = ""
         try:
             from binance_futures_demo_client import sync_time, market_order, get_order
             sync_time()
-            qty = 0.001  # 0.001 BTC or equivalent
-            if self.symbol in ("SOLUSDT", "BNBUSDT"):
-                qty = 0.01
-            result = market_order(self.symbol, "BUY" if signal == "ENTER_LONG" else "SELL", qty)
+            
+            target_notional = 100.0 # $100 nominal trade size for demo
+            
+            resp = market_order(self.symbol, "BUY" if signal == "ENTER_LONG" else "SELL", target_notional, close_price)
+            result = resp["result"]
+            diag = resp["diag"]
+            
+            diag_str = f"|diag={json.dumps(diag)}"
             
             if "orderId" in result:
                 order_id = result["orderId"]
@@ -226,8 +231,8 @@ class PaperEngine:
         if demo_fill_price > 0 and simulated_fill > 0:
             slippage_vs_demo = abs(demo_fill_price - simulated_fill) / simulated_fill * 10000
 
-        self._log_journal(timestamp, raw_regime, adaptive_regime, confidence, signal, True, True, f"Executed|demo={demo_status}|demo_px={demo_fill_price:.2f}|slip={slippage_vs_demo:.1f}bps", risk_res["position_size"], close_price, bid, ask, expected_cost_bps, simulated_fill, spread_bps)
-        print(f"[{timestamp}] {self.symbol} {self.timeframe} | {signal} | V3.1: {adaptive_regime} | Spread: {spread_bps:.1f}bps | Demo: {demo_status} @ {demo_fill_price:.2f} vs Sim: {simulated_fill:.2f} | Δ{slippage_vs_demo:.1f}bps")
+        self._log_journal(timestamp, raw_regime, adaptive_regime, confidence, signal, True, True, f"Executed|demo={demo_status}|demo_px={demo_fill_price:.2f}|slip={slippage_vs_demo:.1f}bps{diag_str}", risk_res["position_size"], close_price, bid, ask, expected_cost_bps, simulated_fill, spread_bps)
+        print(f"[{timestamp}] {self.symbol} {self.timeframe} | {signal} | V3.1: {adaptive_regime} | Spread: {spread_bps:.1f}bps | Demo: {demo_status} @ {demo_fill_price:.2f} vs Sim: {simulated_fill:.2f} | d={slippage_vs_demo:.1f}bps")
 
     def _log_journal(self, ts, raw_r, adp_r, conf, sig, r_appr, e_appr, reason, pos_size, px, bid, ask, exp_cost, sim_fill, spread):
         cursor = self.db.cursor()
