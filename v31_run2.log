@@ -1,0 +1,21 @@
+> processing BNBUSDT_15m.csv
+> processing BNBUSDT_1h.csv
+> processing BNBUSDT_5m.csv
+> processing BTCUSDT_15m.csv
+> processing BTCUSDT_1h.csv
+> processing BTCUSDT_5m.csv
+> processing ETHUSDT_15m.csv
+> processing ETHUSDT_1h.csv
+> processing ETHUSDT_5m.csv
+> processing SOLUSDT_15m.csv
+> processing SOLUSDT_1h.csv
+> processing SOLUSDT_5m.csv
+Wrote v31_validation_report.json
+
+=== AGGREGATE (mean over files) ===
+  A_persistence            acc=0.774 bal=0.565 churn=0.225 ece=0.229 hc=0.000
+  B_v30_raw                acc=0.253 bal=0.266 churn=0.506 ece=0.219 hc=0.087
+  C_v31_hysteresis         acc=0.196 bal=0.198 churn=0.059 ece=0.288 hc=0.126
+  D_v31_hysteresis_calib   acc=0.196 bal=0.198 churn=0.059 ece=0.107 hc=0.000
+Wrote v31_validation_report.md
+DONE
