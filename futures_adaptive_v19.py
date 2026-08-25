@@ -72,8 +72,8 @@ class PaperEngine:
         self.risk_agent = RiskAgent(base_capital=10000.0, max_total_exposure=1.0, max_daily_loss=0.05)
         self.execution_agent = ExecutionAgent(max_spread_bps=15.0, base_cost_multiplier_limit=2.0)
         
-        # OHLCV buffer
-        self.df_buffer = pd.DataFrame(columns=["timestamp", "open", "high", "low", "close", "volume"])
+        # OHLCV buffer initialized with historical candles for warm-up
+        self.df_buffer = self._warmup_buffer()
         
         # Current market state (updated via bookTicker stream)
         self.current_bid = 0.0
@@ -82,6 +82,35 @@ class PaperEngine:
         # Position state
         self.position = 0
         self.entry_price = 0.0
+        
+    def _warmup_buffer(self):
+        """Warm up the candle buffer with historical candles from Futures Demo REST API."""
+        import requests
+        limit = MIN_HISTORY + 50
+        url = "https://demo-fapi.binance.com/fapi/v1/klines"
+        try:
+            r = requests.get(url, params={
+                "symbol": self.symbol,
+                "interval": self.timeframe,
+                "limit": limit
+            }, timeout=10)
+            data = r.json()
+            rows = []
+            for item in data:
+                rows.append({
+                    "timestamp": pd.to_datetime(item[0], unit='ms'),
+                    "open": float(item[1]),
+                    "high": float(item[2]),
+                    "low": float(item[3]),
+                    "close": float(item[4]),
+                    "volume": float(item[5])
+                })
+            df_warm = pd.DataFrame(rows)
+            print(f"[{self.symbol} {self.timeframe}] Warm-up successful. Buffer size: {len(df_warm)}")
+            return df_warm
+        except Exception as e:
+            print(f"[{self.symbol} {self.timeframe}] Warm-up failed: {e}. Starting with empty buffer.")
+            return pd.DataFrame(columns=["timestamp", "open", "high", "low", "close", "volume"])
         
     def update_book(self, bid, ask):
         self.current_bid = bid

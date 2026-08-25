@@ -71,8 +71,8 @@ class PaperEngine:
         self.risk_agent = RiskAgent(base_capital=10000.0, max_total_exposure=1.0, max_daily_loss=0.05)
         self.execution_agent = ExecutionAgent(max_spread_bps=15.0, base_cost_multiplier_limit=2.0)
         
-        # OHLCV buffer
-        self.df_buffer = pd.DataFrame(columns=["timestamp", "open", "high", "low", "close", "volume"])
+        # OHLCV buffer initialized with historical candles for warm-up
+        self.df_buffer = self._warmup_buffer()
         
         # Current market state (updated via bookTicker stream)
         self.current_bid = 0.0
@@ -81,6 +81,35 @@ class PaperEngine:
         # Position state
         self.position = 0
         self.entry_price = 0.0
+        
+    def _warmup_buffer(self):
+        """Warm up the candle buffer with historical candles from Spot REST API."""
+        import requests
+        limit = MIN_HISTORY + 50
+        url = "https://api.binance.com/api/v3/klines"
+        try:
+            r = requests.get(url, params={
+                "symbol": self.symbol,
+                "interval": self.timeframe,
+                "limit": limit
+            }, timeout=10)
+            data = r.json()
+            rows = []
+            for item in data:
+                rows.append({
+                    "timestamp": pd.to_datetime(item[0], unit='ms'),
+                    "open": float(item[1]),
+                    "high": float(item[2]),
+                    "low": float(item[3]),
+                    "close": float(item[4]),
+                    "volume": float(item[5])
+                })
+            df_warm = pd.DataFrame(rows)
+            print(f"[{self.symbol} {self.timeframe}] Warm-up successful. Buffer size: {len(df_warm)}")
+            return df_warm
+        except Exception as e:
+            print(f"[{self.symbol} {self.timeframe}] Warm-up failed: {e}. Starting with empty buffer.")
+            return pd.DataFrame(columns=["timestamp", "open", "high", "low", "close", "volume"])
         
     def update_book(self, bid, ask):
         self.current_bid = bid
@@ -149,11 +178,32 @@ class PaperEngine:
             self._log_journal(timestamp, raw_regime, adaptive_regime, confidence, signal, True, False, exec_reason, risk_res["position_size"], close_price, bid, ask, expected_cost_bps, 0.0, 0.0)
             return
             
-        # --- PAPER FILL ---
+        # --- PAPER FILL (simulated) ---
         spread_bps = ((ask - bid) / bid) * 10000
         simulated_fill = ask if signal == "ENTER_LONG" else bid
         
-        fees = simulated_fill * (10.0 / 10000) # 10 bps fee assumed for calculations
+        # --- DEMO API EXECUTION (actual demo fill) ---
+        demo_fill_price = 0.0
+        demo_commission = 0.0
+        demo_status = "SKIPPED"
+        try:
+            from binance_demo_client import sync_time, market_order, get_ticker
+            sync_time()
+            # Use a small fixed quantity for demo execution
+            qty = 0.001  # 0.001 BTC or equivalent
+            if self.symbol in ("SOLUSDT", "BNBUSDT"):
+                qty = 0.01
+            result = market_order(self.symbol, "BUY" if signal == "ENTER_LONG" else "SELL", qty)
+            if "fills" in result and result["fills"]:
+                demo_fill_price = float(result["fills"][0]["price"])
+                demo_commission = float(result["fills"][0]["commission"])
+                demo_status = result.get("status", "UNKNOWN")
+            elif "code" in result:
+                demo_status = f"ERR:{result['code']}"
+        except Exception as e:
+            demo_status = f"EXCEPTION:{e}"
+        
+        fees = simulated_fill * (10.0 / 10000)
         gross_pnl, net_pnl, exit_price = 0.0, 0.0, 0.0
         
         if signal == "EXIT_LONG":
@@ -166,8 +216,13 @@ class PaperEngine:
             self.position = 1
             self.entry_price = simulated_fill
 
-        self._log_journal(timestamp, raw_regime, adaptive_regime, confidence, signal, True, True, "Executed", risk_res["position_size"], close_price, bid, ask, expected_cost_bps, simulated_fill, spread_bps)
-        print(f"[{timestamp}] {self.symbol} {self.timeframe} | {signal} | Raw: {raw_regime} -> V3.1: {adaptive_regime} | Spread: {spread_bps:.1f} bps | Approved")
+        # Compare simulated vs actual demo fill
+        slippage_vs_demo = 0.0
+        if demo_fill_price > 0 and simulated_fill > 0:
+            slippage_vs_demo = abs(demo_fill_price - simulated_fill) / simulated_fill * 10000
+
+        self._log_journal(timestamp, raw_regime, adaptive_regime, confidence, signal, True, True, f"Executed|demo={demo_status}|demo_px={demo_fill_price:.2f}|slip={slippage_vs_demo:.1f}bps", risk_res["position_size"], close_price, bid, ask, expected_cost_bps, simulated_fill, spread_bps)
+        print(f"[{timestamp}] {self.symbol} {self.timeframe} | {signal} | V3.1: {adaptive_regime} | Spread: {spread_bps:.1f}bps | Demo: {demo_status} @ {demo_fill_price:.2f} vs Sim: {simulated_fill:.2f} | Δ{slippage_vs_demo:.1f}bps")
 
     def _log_journal(self, ts, raw_r, adp_r, conf, sig, r_appr, e_appr, reason, pos_size, px, bid, ask, exp_cost, sim_fill, spread):
         cursor = self.db.cursor()
@@ -193,37 +248,42 @@ async def binance_ws_loop():
         for tf in TIMEFRAMES:
             engines[f"{sym.lower()}@kline_{tf}"] = PaperEngine(sym, tf, conn)
             
-    # Combine klines and bookTickers
+    # Use combined stream endpoint (proper format for multiple streams)
     streams = [f"{sym.lower()}@kline_{tf}" for sym in SYMBOLS for tf in TIMEFRAMES]
     streams += [f"{sym.lower()}@bookTicker" for sym in SYMBOLS]
-    url = f"wss://stream.binance.com:9443/ws/{'/'.join(streams)}"
+    url = f"wss://stream.binance.com:9443/stream?streams={'/'.join(streams)}"
     
-    print(f"Connecting to Binance Spot WebSocket...")
-    async with websockets.connect(url) as ws:
-        while True:
-            try:
-                msg = await ws.recv()
-                data = json.loads(msg)
-                
-                # Book Ticker Update
-                if 'u' in data and 'b' in data and 'a' in data: 
-                    sym = data['s']
-                    bid = float(data['b'])
-                    ask = float(data['a'])
-                    for tf in TIMEFRAMES:
-                        engines[f"{sym.lower()}@kline_{tf}"].update_book(bid, ask)
-                        
-                # Kline Update
-                elif 'e' in data and data['e'] == 'kline':
-                    kline = data['k']
-                    if kline['x']: # candle closed
-                        stream_key = f"{data['s'].lower()}@kline_{kline['i']}"
-                        if stream_key in engines:
-                            engines[stream_key].process_kline(kline)
+    while True:
+        try:
+            print(f"Connecting to Binance Spot WebSocket ({len(streams)} streams)...")
+            async with websockets.connect(url, ping_interval=20, ping_timeout=10, open_timeout=30) as ws:
+                print("Connected!")
+                while True:
+                    msg = await ws.recv()
+                    wrapper = json.loads(msg)
+                    data = wrapper.get("data", wrapper)
+                    
+                    # Book Ticker Update
+                    if 'u' in data and 'b' in data and 'a' in data: 
+                        sym = data['s']
+                        bid = float(data['b'])
+                        ask = float(data['a'])
+                        for tf in TIMEFRAMES:
+                            key = f"{sym.lower()}@kline_{tf}"
+                            if key in engines:
+                                engines[key].update_book(bid, ask)
                             
-            except Exception as e:
-                print(f"WebSocket Error: {e}")
-                await asyncio.sleep(5)
+                    # Kline Update
+                    elif 'e' in data and data['e'] == 'kline':
+                        kline = data['k']
+                        if kline['x']:  # candle closed
+                            stream_key = f"{data['s'].lower()}@kline_{kline['i']}"
+                            if stream_key in engines:
+                                engines[stream_key].process_kline(kline)
+                            
+        except Exception as e:
+            print(f"WebSocket Error: {e}. Reconnecting in 5s...")
+            await asyncio.sleep(5)
 
 if __name__ == "__main__":
     import sys
